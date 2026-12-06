@@ -1,0 +1,21 @@
+# Окружение и артефакты
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Данные и секреты
+backend/data/
+backend/.env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Прочее
+*.log
+.DS_Store
+Thumbs.db
+*.doc
+*.docx
