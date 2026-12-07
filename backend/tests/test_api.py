@@ -74,9 +74,9 @@ def test_project_and_task_flow(client, bootstrap):
         f"{API}/projects",
         headers=headers,
         json={
-            "name": "Строительство склада",
-            "description": "Склад 500 м2",
-            "goal": "Ввести объект в эксплуатацию",
+            "name": "Личный кабинет для сети кофеен",
+            "description": "Кабинет с заказами, бонусами и историей покупок",
+            "goal": "Запустить личный кабинет и снизить нагрузку на поддержку",
             "status": "active",
             "priority": "high",
             "start_date": "2026-01-10",
@@ -91,8 +91,8 @@ def test_project_and_task_flow(client, bootstrap):
         f"{API}/projects/{project_id}/tasks",
         headers=headers,
         json={
-            "title": "Подготовить площадку",
-            "description": "Ограждение и временные сети",
+            "title": "Спроектировать API",
+            "description": "Схема данных, эндпоинты заказов и бонусов",
             "status": "in_progress",
             "priority": "high",
             "end_date": "2026-02-01",
@@ -326,7 +326,7 @@ def test_ai_mock_chat_and_plan(client, bootstrap):
         f"{API}/ai/project-plan",
         headers=headers,
         json={
-            "description": "Строительство складского помещения площадью 500 м2, срок 8 месяцев",
+            "description": "Разработать личный кабинет для сети кофеен с программой лояльности, срок 8 месяцев",
             "start_date": "2026-01-01",
             "duration_days": 240,
         },

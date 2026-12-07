@@ -387,7 +387,7 @@ export function OrganizationPage() {
                   <Input
                     value={newCategory}
                     onChange={(event) => setNewCategory(event.target.value)}
-                    placeholder="Например, Строительство"
+                    placeholder="Например, Веб-разработка"
                   />
                 </Field>
                 <Field label="Цвет">
