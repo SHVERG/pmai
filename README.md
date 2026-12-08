@@ -2,7 +2,9 @@
 
 Учебный прототип интеллектуальной платформы управления проектами. Реализован
 обязательный контур **P0** (аутентификация, роли, организации, проекты, задачи,
-Kanban, PostgreSQL, Docker Compose) и **ИИ-чат на локальной модели через Ollama**.
+Kanban, PostgreSQL, Docker Compose), **ИИ-чат и генерация плана на локальной
+модели через Ollama**, **AI-ревью проекта**, **диаграмма Ганта с критическим
+путём** и **воспроизводимая оценка качества ИИ-плана**.
 
 Интерфейс и документация — на русском языке.
 
@@ -46,6 +48,9 @@ Kanban, PostgreSQL, Docker Compose) и **ИИ-чат на локальной м�
 - Дашборд: активные проекты, открытые/просроченные задачи, процент выполнения,
   «мои задачи», последние проекты.
 - Поиск и фильтры по статусу, приоритету, категории, архиву, исполнителю.
+- **Диаграмма Ганта**: таймлайн этапов и задач, зависимости, вехи, текущая дата,
+  выделение критического пути. Критический путь рассчитывается на сервере
+  методом CPM по этапам верхнего уровня (`services/schedule.py`).
 
 ### ИИ-подсистема
 - `POST /api/ai/chat` — вопрос по проекту с учётом контекста (проект, задачи,
@@ -57,6 +62,12 @@ Kanban, PostgreSQL, Docker Compose) и **ИИ-чат на локальной м�
 - Провайдер — **Ollama** (`/api/chat`), модель настраивается глобально
   (`OLLAMA_MODEL`) или на уровне организации.
 - `GET /api/ai/status` — доступность модели.
+- `GET/POST /api/ai/projects/{project_id}/reviews` — **AI-ревью проекта**:
+  структурированный разбор (здоровье проекта, оценка 0–100, риски, блокеры,
+  рекомендации, прогноз срока). Ревью сохраняется в БД и отображается в карточке
+  проекта; история разборов доступна на вкладке «AI-ревью».
+- Оценка качества ИИ-плана: `backend/scripts/evaluate_plan.py` и набор из 12
+  IT-описаний (`backend/evaluation/`), см. раздел 7.
 - Отказоустойчивость (NFR-042, AT-16): при недоступной Ollama ИИ-чат возвращает
   явно помеченный демонстрационный ответ, а весь основной функционал продолжает
   работать. Включён `AI_MOCK_FALLBACK=true`.
@@ -87,15 +98,17 @@ Kanban, PostgreSQL, Docker Compose) и **ИИ-чат на локальной м�
 │   │   ├── db/             # Base, session, init_db
 │   │   ├── models/         # SQLAlchemy-модели
 │   │   ├── schemas/        # Pydantic-схемы
-│   │   ├── services/       # permissions, serializers, audit, ai (Ollama)
+│   │   ├── services/       # permissions, serializers, audit, ai (Ollama), schedule (CPM)
 │   │   ├── seed.py         # демо-данные
 │   │   └── main.py         # приложение + отдача собранного SPA
 │   ├── tests/              # pytest + FastAPI TestClient
+│   ├── scripts/            # evaluate_plan.py — эмпирическая оценка ИИ-плана
+│   ├── evaluation/         # датасет и сохранённые результаты оценки
 │   ├── requirements.txt
 │   └── .env.example
 ├── frontend/
 │   └── src/
-│       ├── components/     # AppShell, ui-примитивы, диалоги, Kanban, список задач
+│       ├── components/     # AppShell, ui-примитивы, диалоги, Kanban, Gantt, AI-ревью
 │       ├── pages/          # Login, Register, Dashboard, Projects, Project, AI, Org, Profile
 │       └── lib/            # api-клиент, типы, подписи, утилиты
 ├── Dockerfile              # multi-stage: сборка SPA + backend
@@ -195,6 +208,8 @@ docker compose up --build
    По умолчанию модели хранятся в `%USERPROFILE%\.ollama\models`.
    Чтобы вынести их на другой диск, задайте переменную окружения
    `OLLAMA_MODELS` (например, `D:\ollama\models`) и перезапустите Ollama.
+   В данной работе использовалось хранилище
+   `D:\Учеба\Магистратура\2 Курс\3 Сем\НИР\ollama\models`.
 
    Первая загрузка модели может занять 1–2 минуты. Чтобы модель не
    выгружалась из памяти между запросами, задайте `OLLAMA_KEEP_ALIVE`
@@ -206,7 +221,7 @@ docker compose up --build
    AI_MOCK_FALLBACK=true
    OLLAMA_BASE_URL=http://localhost:11434
    OLLAMA_MODEL=qwen2.5:7b
-   OLLAMA_TIMEOUT=180
+   OLLAMA_TIMEOUT=300
    ```
 3. Перезапустите backend. Статус — на странице «Организация → ИИ» или
    `GET /api/ai/status`.
@@ -216,7 +231,52 @@ docker compose up --build
 
 ---
 
-## 7. Тесты
+## 7. Эмпирическая оценка качества ИИ-плана
+
+Скрипт `backend/scripts/evaluate_plan.py` прогоняет набор из 12 описаний
+IT-проектов (`backend/evaluation/plan_cases.json`) через генератор плана и
+считает метрики:
+
+- **валидность JSON** — план прошёл валидацию схемой Pydantic;
+- **структура** — число этапов верхнего уровня и подзадач;
+- **покрытие** — доля ожидаемых работ предметной области, упомянутых в плане;
+- **релевантность** — воспроизводимая эвристика
+  `0.6 × покрытие + 0.2 × структура + 0.2 × соответствие сроку`;
+- **задержка** — время ответа модели;
+- **fallback** — подменился ли ответ демонстрационным шаблоном.
+
+Запуск реальной модели и mock-baseline:
+
+```powershell
+cd backend
+$env:PYTHONPATH='.'
+$env:AI_MOCK='false'
+..\.venv\Scripts\python.exe scripts\evaluate_plan.py --model qwen2.5:7b `
+  --output evaluation\plan_results_qwen25_7b.json
+..\.venv\Scripts\python.exe scripts\evaluate_plan.py --mode mock `
+  --output evaluation\plan_results_mock.json
+```
+
+Результаты сохраняются в `evaluation/plan_results_*.json`; сводные значения и
+таблица приведены в отчёте по НИР. Mock-режим используется как детерминированный
+baseline: он показывает нижнюю границу качества по покрытию и стоимости, но не
+учитывает содержание конкретного описания.
+
+Полученные результаты: `qwen2.5:7b` — 12/12 валидных JSON, в среднем 7,8 этапа,
+18,3 подзадачи, покрытие 0,75, релевантность 0,68, задержка 64,7 с; mock —
+8,0 этапа, 16,0 подзадач, покрытие 0,86, релевантность 0,72, задержка 0,0 с.
+Покрытие считается по точному совпадению основ слов, поэтому синонимичные
+формулировки модели получают заниженную оценку; для содержательного сравнения
+нужна семантическая метрика или экспертная проверка.
+
+> Вторая локальная модель (`llama3.1:8b`, `qwen2.5:3b`) в ходе работы не
+> загрузилась: `ollama pull` завершался ошибкой TLS handshake при обращении к
+> CDN. Поэтому сравнение ограничено `qwen2.5:7b` и mock-baseline; это
+> ограничение зафиксировано в отчёте.
+
+---
+
+## 8. Тесты
 
 ```powershell
 cd backend
@@ -224,7 +284,7 @@ $env:PYTHONPATH='.'
 ..\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Покрыто (9 тестов, изолированная временная SQLite-БД, `AI_MOCK=true`):
+Покрыто (10 тестов, изолированная временная SQLite-БД, `AI_MOCK=true`):
 
 - health; закрытая свободная регистрация после создания первого администратора;
 - регистрация по приглашению, вход/`me`, неверный пароль, дубликат email;
@@ -235,28 +295,30 @@ $env:PYTHONPATH='.'
   защита от удаления последнего администратора;
 - приглашение нового пользователя по токену и назначение роли;
 - сброс пароля;
-- ИИ в mock-режиме: чат, история диалога, генерация плана и создание проекта
-  из плана (`/api/projects/from-plan`).
+- ИИ в mock-режиме: чат, история диалога, генерация плана, создание проекта
+  из плана (`/api/projects/from-plan`) и AI-ревью проекта;
+- диаграмма Ганта: расчёт CPM, критический путь, корректная обработка
+  отсутствующих сроков и циклических зависимостей.
 
 ---
 
-## 8. Основные endpoints
+## 9. Основные endpoints
 
 | Группа | Методы |
 |---|---|
 | Auth | `POST /api/auth/register`, `POST /api/auth/login`, `GET/PATCH /api/auth/me`, `POST /api/auth/password-reset/request|confirm` |
 | Organizations | `GET/POST /api/organizations`, `GET/PATCH /api/organizations/current`, `GET /members`, `POST /members/invite`, `PATCH/DELETE /members/{user_id}`, `GET/DELETE /invitations…`, `GET/POST/PATCH/DELETE /categories…`, `GET /ai-settings`, `GET /audit` |
-| Projects | `GET/POST /api/projects`, `POST /api/projects/from-plan`, `GET/PATCH/DELETE /api/projects/{id}`, `GET /history`, `POST/DELETE /members…` |
+| Projects | `GET/POST /api/projects`, `POST /api/projects/from-plan`, `GET/PATCH/DELETE /api/projects/{id}`, `GET /history`, `GET /gantt`, `POST/DELETE /members…` |
 | Tasks | `GET/POST /api/projects/{project_id}/tasks`, `GET/PATCH/DELETE /api/tasks/{id}`, `GET/POST /comments`, `DELETE /api/comments/{id}`, `GET/POST /time-entries` |
 | Dashboard | `GET /api/dashboard` |
-| AI | `GET /api/ai/status`, `POST /api/ai/chat`, `GET/DELETE /api/ai/conversations…`, `POST /api/ai/project-plan` |
+| AI | `GET /api/ai/status`, `POST /api/ai/chat`, `GET/DELETE /api/ai/conversations…`, `POST /api/ai/project-plan`, `GET/POST /api/ai/projects/{project_id}/reviews` |
 
 Контекст организации передаётся заголовком `X-Organization-Id`; JWT — в
 `Authorization: Bearer <token>`.
 
 ---
 
-## 9. Соответствие требованиям (сокращённо)
+## 10. Соответствие требованиям (сокращённо)
 
 | Требование | Реализация |
 |---|---|
@@ -267,6 +329,9 @@ $env:PYTHONPATH='.'
 | FR-050…055 (дашборд, поиск, фильтры) | `api/dashboard.py`, `ProjectsPage.tsx` |
 | FR-060…064 (ИИ-чат, контекст, история) | `api/ai.py`, `services/ai.py`, `AiChatPage.tsx` |
 | FR-070…076 (ИИ-план, модель организации) | `services/ai.py`, `AiPlanDialog.tsx` |
+| AI-ревью проекта (риски, блокеры, прогноз) | `api/ai.py`, `services/ai.py`, `ProjectReviewPanel.tsx` |
+| Диаграмма Ганта и критический путь | `services/schedule.py`, `api/projects.py`, `GanttView.tsx` |
+| Эмпирическая оценка ИИ-плана | `scripts/evaluate_plan.py`, `evaluation/` |
 | NFR-011 (Argon2id), NFR-012 (RBAC на backend) | `core/security.py`, `services/permissions.py` |
 | NFR-020…022 (PostgreSQL, Docker) | `docker-compose.yml`, `Dockerfile` |
 | NFR-042 / AT-16 (ИИ не ломает основной сценарий) | fallback + изоляция `services/ai.py`, обработка ошибок в API |
@@ -274,14 +339,17 @@ $env:PYTHONPATH='.'
 
 ---
 
-## 10. Ограничения прототипа и направления развития
+## 11. Ограничения прототипа и направления развития
 
 - **Alembic не подключён**: схема создаётся `Base.metadata.create_all` при старте.
   Для промышленной эксплуатации нужны миграции.
 - **Нет потоковой выдачи (streaming)** ответов ИИ и фоновых очередей: вызовы
-  синхронные, с таймаутом 120 с; для больших документов потребуется Celery/RQ.
-- **RAG, fine-tuning, Gantt, документы, уведомления** — вне объёма P0
+  синхронные, с таймаутом 300 с; для больших документов потребуется Celery/RQ.
+- **RAG, fine-tuning, документы, уведомления** — вне объёма P0
   (этапы P1–P2 спецификации).
+- **Сравнение моделей ограничено**: вторая локальная LLM не загрузилась из-за
+  TLS-ошибки CDN Ollama, поэтому `qwen2.5:7b` сравнивается с mock-baseline,
+  а не с другой моделью.
 - Восстановление пароля и приглашения не отправляют email: в `DEV_MODE=true`
   токен возвращается в ответе API (для демонстрации).
 - Список задач на экранах < 1280 px отображается компактными карточками,
@@ -290,7 +358,7 @@ $env:PYTHONPATH='.'
 
 ---
 
-## 11. Безопасность
+## 12. Безопасность
 
 - Пароли — Argon2id (`argon2-cffi`), параметры по умолчанию библиотеки.
 - JWT подписывается `SECRET_KEY`; в production обязательно задайте свой секрет.

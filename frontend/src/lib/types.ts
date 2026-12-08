@@ -209,3 +209,72 @@ export interface AISettings {
   available_model: string;
   mock: boolean;
 }
+
+export type ReviewHealth = "good" | "warning" | "critical";
+export type ReviewLevel = "low" | "medium" | "high" | "critical";
+
+export interface ReviewRisk {
+  title: string;
+  severity: ReviewLevel;
+  probability: ReviewLevel;
+  reason: string;
+  mitigation: string;
+}
+
+export interface ReviewBlocker {
+  task_title: string;
+  reason: string;
+}
+
+export interface ReviewRecommendation {
+  action: string;
+  priority: ReviewLevel;
+  rationale: string;
+}
+
+export interface ReviewForecast {
+  risk_level: ReviewLevel;
+  predicted_end_date: string | null;
+  comment: string;
+}
+
+export interface ProjectReview {
+  id: string;
+  project_id: string;
+  model: string;
+  created_at: string;
+  health: ReviewHealth;
+  score: number;
+  summary: string;
+  risks: ReviewRisk[];
+  blockers: ReviewBlocker[];
+  recommendations: ReviewRecommendation[];
+  forecast: ReviewForecast;
+  fallback: boolean;
+}
+
+export interface GanttTask {
+  id: string;
+  parent_id: string | null;
+  title: string;
+  status: TaskStatus;
+  priority: Priority;
+  start_date: string | null;
+  end_date: string | null;
+  duration_days: number;
+  is_milestone: boolean;
+  is_critical: boolean;
+  slack_days: number;
+  depends_on_ids: string[];
+  assignees: User[];
+}
+
+export interface GanttData {
+  project_id: string;
+  start_date: string | null;
+  end_date: string | null;
+  tasks: GanttTask[];
+  critical_path: string[];
+  critical_path_days: number;
+  warning: string;
+}

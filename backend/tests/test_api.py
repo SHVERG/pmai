@@ -220,6 +220,13 @@ def test_roles_and_member_restrictions(client, bootstrap):
     )
     assert forbidden.status_code == 403
 
+    # Участник не может запускать AI-ревью проекта
+    denied_review = client.post(
+        f"{API}/ai/projects/{project['id']}/reviews",
+        headers=auth(member_token, org_id),
+    )
+    assert denied_review.status_code == 403
+
     # Администратор не может удалить сам себя / последнего администратора
     admin_id = client.get(f"{API}/auth/me", headers=auth(admin_token)).json()["user"]["id"]
     self_remove = client.delete(
@@ -355,3 +362,71 @@ def test_ai_mock_chat_and_plan(client, bootstrap):
     tasks = client.get(f"{API}/projects/{project_id}/tasks", headers=headers)
     assert tasks.status_code == 200
     assert len(tasks.json()) > 5
+
+    review = client.post(
+        f"{API}/ai/projects/{project_id}/reviews", headers=headers
+    )
+    assert review.status_code == 201, review.text
+    review_body = review.json()
+    assert review_body["health"] in {"good", "warning", "critical"}
+    assert 0 <= review_body["score"] <= 100
+    assert review_body["risks"]
+    assert review_body["recommendations"]
+    assert review_body["forecast"]["risk_level"] in {"low", "medium", "high", "critical"}
+
+    reviews = client.get(f"{API}/ai/projects/{project_id}/reviews", headers=headers)
+    assert reviews.status_code == 200
+    assert len(reviews.json()) == 1
+    assert reviews.json()[0]["id"] == review_body["id"]
+
+
+def test_gantt_and_critical_path(client, bootstrap):
+    admin_token, _ = bootstrap
+    org_id = create_org(client, admin_token)
+    headers = auth(admin_token, org_id)
+
+    project = client.post(
+        f"{API}/projects",
+        headers=headers,
+        json={
+            "name": "Портал поддержки",
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-31",
+        },
+    )
+    assert project.status_code == 201, project.text
+    project_id = project.json()["id"]
+
+    first = client.post(
+        f"{API}/projects/{project_id}/tasks",
+        headers=headers,
+        json={
+            "title": "Аналитика",
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-10",
+        },
+    )
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+
+    second = client.post(
+        f"{API}/projects/{project_id}/tasks",
+        headers=headers,
+        json={
+            "title": "Разработка",
+            "start_date": "2026-01-11",
+            "end_date": "2026-01-25",
+            "depends_on_ids": [first_id],
+        },
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    gantt = client.get(f"{API}/projects/{project_id}/gantt", headers=headers)
+    assert gantt.status_code == 200, gantt.text
+    body = gantt.json()
+    assert len(body["tasks"]) == 2
+    assert set(body["critical_path"]) == {first_id, second_id}
+    assert all(task["is_critical"] for task in body["tasks"])
+    assert body["critical_path_days"] == 25
+    assert body["warning"] == ""

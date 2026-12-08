@@ -78,5 +78,31 @@ class ProjectFromPlan(BaseModel):
     tasks: list[PlanTaskIn] = Field(default_factory=list)
 
 
+class GanttTaskOut(BaseModel):
+    id: str
+    parent_id: str | None = None
+    title: str
+    status: str
+    priority: str
+    start_date: date | None = None
+    end_date: date | None = None
+    duration_days: int = 0
+    is_milestone: bool = False
+    is_critical: bool = False
+    slack_days: int = 0
+    depends_on_ids: list[str] = Field(default_factory=list)
+    assignees: list[UserOut] = Field(default_factory=list)
+
+
+class GanttOut(BaseModel):
+    project_id: str
+    start_date: date | None = None
+    end_date: date | None = None
+    tasks: list[GanttTaskOut] = Field(default_factory=list)
+    critical_path: list[str] = Field(default_factory=list)
+    critical_path_days: int = 0
+    warning: str = ""
+
+
 PlanTaskIn.model_rebuild()
 

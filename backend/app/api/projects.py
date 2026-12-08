@@ -19,6 +19,7 @@ from app.models import (
 )
 from app.schemas.organization import AuditEntryOut, UserOut
 from app.schemas.project import (
+    GanttOut,
     ProjectCreate,
     ProjectFromPlan,
     ProjectMemberAdd,
@@ -27,6 +28,7 @@ from app.schemas.project import (
 )
 from app.services.audit import log_from_ctx
 from app.services.permissions import get_project_for_read, get_project_for_write, require_min_role
+from app.services.schedule import build_gantt
 from app.services.serializers import project_out
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -294,6 +296,25 @@ def delete_project(
     db.delete(project)
     db.commit()
     return {"message": "Проект удалён"}
+
+
+@router.get("/{project_id}/gantt", response_model=GanttOut)
+def project_gantt(
+    project_id: str,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+) -> GanttOut:
+    project = get_project_for_read(db, ctx, project_id)
+    tasks = (
+        db.execute(
+            select(Task)
+            .where(Task.project_id == project.id)
+            .order_by(Task.position, Task.created_at)
+        )
+        .scalars()
+        .all()
+    )
+    return build_gantt(project, list(tasks))
 
 
 @router.get("/{project_id}/history", response_model=list[AuditEntryOut])

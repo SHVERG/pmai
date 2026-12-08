@@ -9,7 +9,7 @@ from app.core.deps import OrgContext, get_org_context
 from app.core.enums import Role
 from app.db.base import utcnow
 from app.db.session import get_db
-from app.models import AIConversation, AIMessage, Project, Task
+from app.models import AIConversation, AIMessage, AIProjectReview, Project, Task
 from app.schemas.ai import (
     AIMessageOut,
     AIStatusOut,
@@ -19,6 +19,7 @@ from app.schemas.ai import (
     ConversationOut,
     PlanRequest,
     ProjectPlanOut,
+    ProjectReviewOut,
 )
 from app.services import ai as ai_service
 from app.services.audit import log_from_ctx
@@ -255,3 +256,89 @@ async def project_plan(
     log_from_ctx(db, ctx, "ai.plan_generated", "organization", ctx.organization_id)
     db.commit()
     return plan
+
+
+def _review_out(review: AIProjectReview) -> ProjectReviewOut:
+    return ProjectReviewOut(
+        id=review.id,
+        project_id=review.project_id,
+        model=review.model,
+        created_at=review.created_at,
+        **(review.payload or {}),
+    )
+
+
+@router.get("/projects/{project_id}/reviews", response_model=list[ProjectReviewOut])
+def list_project_reviews(
+    project_id: str,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+) -> list[ProjectReviewOut]:
+    get_project_for_read(db, ctx, project_id)
+    reviews = (
+        db.execute(
+            select(AIProjectReview)
+            .where(
+                AIProjectReview.organization_id == ctx.organization_id,
+                AIProjectReview.project_id == project_id,
+            )
+            .order_by(AIProjectReview.created_at.desc())
+            .limit(20)
+        )
+        .scalars()
+        .all()
+    )
+    return [_review_out(review) for review in reviews]
+
+
+@router.post(
+    "/projects/{project_id}/reviews",
+    response_model=ProjectReviewOut,
+    status_code=201,
+)
+async def create_project_review(
+    project_id: str,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+) -> ProjectReviewOut:
+    require_min_role(ctx, Role.MANAGER)
+    project = get_project_for_read(db, ctx, project_id)
+    tasks = (
+        db.execute(
+            select(Task)
+            .where(Task.project_id == project.id)
+            .order_by(Task.position, Task.created_at)
+        )
+        .scalars()
+        .all()
+    )
+    settings = get_settings()
+    model = "mock" if settings.ai_mock else _model_for_org(ctx)
+    try:
+        payload = await ai_service.generate_project_review(project, list(tasks), model=model)
+    except ai_service.AIServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    display_model = f"{model} (fallback)" if payload.fallback else model
+    review = AIProjectReview(
+        organization_id=ctx.organization_id,
+        project_id=project.id,
+        user_id=ctx.user_id,
+        model=display_model,
+        health=payload.health,
+        score=payload.score,
+        summary=payload.summary,
+        payload=payload.model_dump(mode="json"),
+    )
+    db.add(review)
+    log_from_ctx(
+        db,
+        ctx,
+        "ai.review_generated",
+        "project",
+        project.id,
+        {"health": payload.health, "score": payload.score},
+    )
+    db.commit()
+    db.refresh(review)
+    return _review_out(review)

@@ -9,6 +9,7 @@ import type {
   Conversation,
   ConversationDetail,
   Dashboard,
+  GanttData,
   Invitation,
   InviteResponse,
   Member,
@@ -16,6 +17,7 @@ import type {
   Organization,
   Project,
   ProjectPlan,
+  ProjectReview,
   Role,
   Task,
   TimeEntry,
@@ -155,6 +157,7 @@ export const projectApi = {
     api.delete<Project>(`/projects/${id}/members/${userId}`).then((r) => r.data),
   history: (id: string, limit = 100) =>
     api.get<AuditEntry[]>(`/projects/${id}/history`, { params: { limit } }).then((r) => r.data),
+  gantt: (id: string) => api.get<GanttData>(`/projects/${id}/gantt`).then((r) => r.data),
 };
 
 export const taskApi = {
@@ -189,4 +192,8 @@ export const aiApi = {
     api.delete(`/ai/conversations/${id}`).then((r) => r.data),
   plan: (data: { description: string; start_date?: string | null; duration_days?: number | null }) =>
     api.post<ProjectPlan>("/ai/project-plan", data).then((r) => r.data),
+  projectReviews: (projectId: string) =>
+    api.get<ProjectReview[]>(`/ai/projects/${projectId}/reviews`).then((r) => r.data),
+  createProjectReview: (projectId: string) =>
+    api.post<ProjectReview>(`/ai/projects/${projectId}/reviews`).then((r) => r.data),
 };

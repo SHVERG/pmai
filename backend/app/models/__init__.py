@@ -1,4 +1,4 @@
-from app.models.ai import AIConversation, AIMessage
+from app.models.ai import AIProjectReview, AIConversation, AIMessage
 from app.models.audit import AuditLog
 from app.models.auth import PasswordResetToken
 from app.models.organization import Invitation, Membership, Organization, ProjectCategory
@@ -9,6 +9,7 @@ from app.models.user import User
 __all__ = [
     "AIConversation",
     "AIMessage",
+    "AIProjectReview",
     "AuditLog",
     "Comment",
     "Invitation",

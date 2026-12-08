@@ -5,6 +5,7 @@ import {
   BrainCircuit,
   CalendarDays,
   Columns3,
+  ChartGantt,
   History,
   List,
   Pencil,
@@ -19,8 +20,10 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { useAuth } from "../components/AuthProvider";
+import { GanttView } from "../components/GanttView";
 import { PageHeader } from "../components/PageHeader";
 import { ProjectDialog } from "../components/ProjectDialog";
+import { ProjectReviewPanel } from "../components/ProjectReviewPanel";
 import { TaskBoard } from "../components/TaskBoard";
 import { TaskDialog } from "../components/TaskDialog";
 import { TaskList } from "../components/TaskList";
@@ -52,7 +55,7 @@ import {
 import type { Task, TaskStatus } from "../lib/types";
 import { formatDate, formatDateTime, pluralize } from "../lib/utils";
 
-type TabKey = "overview" | "tasks" | "members" | "history";
+type TabKey = "overview" | "tasks" | "gantt" | "review" | "members" | "history";
 
 export function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -178,6 +181,16 @@ export function ProjectPage() {
   const tabs: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: "overview", label: "Обзор", icon: null },
     { key: "tasks", label: `Задачи (${project.task_count})`, icon: null },
+    {
+      key: "gantt",
+      label: "Диаграмма Ганта",
+      icon: <ChartGantt className="h-3.5 w-3.5" />,
+    },
+    {
+      key: "review",
+      label: "AI-ревью",
+      icon: <BrainCircuit className="h-3.5 w-3.5" />,
+    },
     { key: "members", label: `Участники (${project.members.length})`, icon: null },
     { key: "history", label: "История", icon: <History className="h-3.5 w-3.5" /> },
   ];
@@ -448,6 +461,12 @@ export function ProjectPage() {
             />
           )}
         </div>
+      )}
+
+      {tab === "gantt" && <GanttView projectId={projectId} />}
+
+      {tab === "review" && (
+        <ProjectReviewPanel projectId={projectId} canManage={canManage} />
       )}
 
       {tab === "members" && (
